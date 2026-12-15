@@ -158,7 +158,7 @@ class Api:
 
     def action(
         self,
-        url: str,
+        path: str,
         methods: Iterable[str] | str = ('GET',),
         name: str | None = None,
     ):
@@ -166,7 +166,7 @@ class Api:
 
         Example::
 
-            @api.action('/stats', ['get'], 'stats')
+            @api.action(path='/stats', methods=['get'], name='stats')
             def stats(ctx): ...
         """
         method_list = (
@@ -177,9 +177,9 @@ class Api:
         def decorator(fn: Callable) -> Callable:
             action_name = name or fn.__name__
             if self.target is None:
-                self._pending_actions.append((url, fn, method_list, action_name))
+                self._pending_actions.append((path, fn, method_list, action_name))
             else:
-                self._bind_standalone_action(url, fn, methods=method_list, name=action_name)
+                self._bind_standalone_action(path, fn, methods=method_list, name=action_name)
             return fn
 
         return decorator
@@ -348,14 +348,14 @@ class Api:
         methods: Iterable[str] | str,
         detail: bool,
         name: str,
-        url_path: str | None = None,
+        path: str | None = None,
         is_method: bool = False,
     ) -> None:
         method_list = (
             [methods.upper()] if isinstance(methods, str)
             else [str(m).upper() for m in methods]
         )
-        seg = (url_path or name.replace('_', '-')).strip('/')
+        seg = (path or name.replace('_', '-')).strip('/')
         if detail:
             action_url = f'{bound_cls._collection_url}/<{bound_cls._pk_type}:{bound_cls._pk_param}>/{seg}'
         else:
@@ -387,6 +387,6 @@ class Api:
                     methods=meta['methods'],
                     detail=meta['detail'],
                     name=meta['name'],
-                    url_path=meta['url_path'],
+                    path=meta['path'],
                     is_method=True,
                 )

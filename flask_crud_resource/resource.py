@@ -122,16 +122,16 @@ def _apply_operator(stmt, field, operator, raw):
     return stmt.where(_OPERATORS[op](field, value))
 
 
-def action(url_path=None, methods=('GET',), name=None, *, detail=True):
+def action(path=None, methods=('GET',), name=None, *, detail=True):
     """Mark a ``Resource`` method as a custom sub-action endpoint.
 
     Example::
 
-        @action('/pin', ['post', 'delete'], 'pin')
+        @action(path='/pin', methods=['post', 'delete'], name='pin')
         def pin(self, listing_id, ctx):
             ...
 
-        @action('/featured', methods=['get'], detail=False)
+        @action(path='/featured', methods=['get'], detail=False)
         def featured(self, ctx):
             ...
     """
@@ -145,7 +145,7 @@ def action(url_path=None, methods=('GET',), name=None, *, detail=True):
             'methods': method_tuple,
             'detail': bool(detail),
             'name': name or fn.__name__,
-            'url_path': url_path,
+            'path': path,
         }
         return fn
 
@@ -304,14 +304,14 @@ class Resource(MethodView):
         return response
 
     @classmethod
-    def action(cls, url_path=None, methods=('GET',), name=None, *, detail=True):
+    def action(cls, path=None, methods=('GET',), name=None, *, detail=True):
         """Attach an external action handler to a registered resource.
 
         Example::
 
             listings = api.register_resource('/listings', CarListingResource)
 
-            @listings.action('/pin', ['post', 'delete'], 'pin')
+            @listings.action(path='/pin', methods=['post', 'delete'], name='pin')
             def pin(listing_id, ctx):
                 ...
         """
@@ -328,7 +328,7 @@ class Resource(MethodView):
                 methods=methods,
                 detail=detail,
                 name=name or fn.__name__,
-                url_path=url_path,
+                path=path,
                 is_method=False,
             )
             return fn

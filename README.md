@@ -52,7 +52,7 @@ class ListingResource(Resource):
     schema_class = ListingSchema
     pk_param = 'listing_id'
 
-    @action('/pin', ['post', 'delete'], 'pin')
+    @action(path='/pin', methods=['post', 'delete'], name='pin')
     def pin(self, listing_id, ctx):
         # Mounted at /api/listings/<int:listing_id>/pin
         ...
@@ -60,13 +60,13 @@ class ListingResource(Resource):
 # 2. Attached externally to a registered resource
 listings = api.register_resource('/listings', ListingResource)
 
-@listings.action('/featured', ['get'], detail=False)
+@listings.action(path='/featured', methods=['get'], detail=False)
 def featured(ctx):
     # Mounted at /api/listings/featured (ctx.resource is the ListingResource instance)
     ...
 
 # 3. Standalone API route (runs @api.before_request / @api.after_request)
-@api.action('/stats', ['get'], 'stats')
+@api.action(path='/stats', methods=['get'], name='stats')
 def stats(ctx):
     return {'ok': True}, 200
 ```

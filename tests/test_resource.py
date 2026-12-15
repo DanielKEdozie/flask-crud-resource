@@ -406,14 +406,14 @@ class FlaskCrudResourceTestCase(unittest.TestCase):
             schema_class = AuthorSchema
             pk_param = 'author_id'
 
-            @action('/feature', ['post', 'delete'], 'feature')
+            @action(path='/feature', methods=['post', 'delete'], name='feature')
             def feature(self, author_id, ctx):
                 item = self._get_item(author_id, action='feature')
                 return {'id': item.id, 'featured': ctx.method == 'POST'}, 200
 
         authors = api3.register_resource('/authors', ActionAuthorResource, name='action_authors')
 
-        @authors.action('/summary', ['get'], 'summary', detail=False)
+        @authors.action(path='/summary', methods=['get'], name='summary', detail=False)
         def summary(ctx):
             return {
                 'action': ctx.action,
@@ -421,7 +421,7 @@ class FlaskCrudResourceTestCase(unittest.TestCase):
                 'count': db.session.query(Author).count(),
             }, 200
 
-        @api3.action('/ping', ['get'], 'ping')
+        @api3.action(path='/ping', methods=['get'], name='ping')
         def ping(ctx):
             return {'pong': True, 'action': ctx.action}, 200
 
