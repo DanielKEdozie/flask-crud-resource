@@ -151,8 +151,8 @@ class Api:
         for args, kwargs in self._pending:
             self._bind_resource(*args, **kwargs)
         self._pending.clear()
-        for url, fn, methods, name in self._pending_actions:
-            self._bind_standalone_action(url, fn, methods=methods, name=name)
+        for url, fn, methods, name, meta in self._pending_actions:
+            self._bind_standalone_action(url, fn, methods=methods, name=name, meta=meta)
         self._pending_actions.clear()
         return self
 
@@ -161,25 +161,26 @@ class Api:
         path: str,
         methods: Iterable[str] | str = ('GET',),
         name: str | None = None,
+        **meta: Any,
     ):
         """Register a standalone API route hooked into ``@api.before_request`` / ``@api.after_request``.
 
-        Example::
-
-            @api.action(path='/stats', methods=['get'], name='stats')
-            def stats(ctx): ...
+        Extra keyword arguments (``**meta``) are pre-populated into ``ctx.extras``.
         """
         method_list = (
             [methods.upper()] if isinstance(methods, str)
             else [str(m).upper() for m in methods]
         )
+        action_meta = dict(meta)
 
         def decorator(fn: Callable) -> Callable:
             action_name = name or fn.__name__
             if self.target is None:
-                self._pending_actions.append((path, fn, method_list, action_name))
+                self._pending_actions.append((path, fn, method_list, action_name, action_meta))
             else:
-                self._bind_standalone_action(path, fn, methods=method_list, name=action_name)
+                self._bind_standalone_action(
+                    path, fn, methods=method_list, name=action_name, meta=action_meta
+                )
             return fn
 
         return decorator
@@ -191,6 +192,7 @@ class Api:
         *,
         methods: list[str],
         name: str,
+        meta: dict | None = None,
     ) -> None:
         clean_url = '/' + url.strip('/')
 
@@ -200,6 +202,7 @@ class Api:
                 method=request.method,
                 resource=None,
                 view_args=dict(kwargs),
+                extras=dict(meta or {}),
             )
             response = self._run_before_request(name, ctx)
             if response is None:
@@ -349,6 +352,7 @@ class Api:
         detail: bool,
         name: str,
         path: str | None = None,
+        meta: dict | None = None,
         is_method: bool = False,
     ) -> None:
         method_list = (
@@ -360,9 +364,12 @@ class Api:
             action_url = f'{bound_cls._collection_url}/<{bound_cls._pk_type}:{bound_cls._pk_param}>/{seg}'
         else:
             action_url = f'{bound_cls._collection_url}/{seg}'
+        action_meta = dict(meta or {})
 
         def _view(**kwargs):
-            return bound_cls().dispatch_action(name, handler, is_method=is_method, **kwargs)
+            return bound_cls().dispatch_action(
+                name, handler, is_method=is_method, meta=action_meta, **kwargs
+            )
 
         self.target.add_url_rule(
             action_url,
@@ -388,5 +395,6 @@ class Api:
                     detail=meta['detail'],
                     name=meta['name'],
                     path=meta['path'],
+                    meta=meta.get('meta'),
                     is_method=True,
                 )

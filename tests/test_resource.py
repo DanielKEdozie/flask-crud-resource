@@ -394,7 +394,7 @@ class FlaskCrudResourceTestCase(unittest.TestCase):
 
         @api3.before_request
         def log_before(act, ctx):
-            action_events.append(('before', act, ctx.method))
+            action_events.append(('before', act, ctx.method, ctx.extras.get('needs_admin')))
 
         @api3.after_request
         def log_after(act, response, ctx):
@@ -406,14 +406,14 @@ class FlaskCrudResourceTestCase(unittest.TestCase):
             schema_class = AuthorSchema
             pk_param = 'author_id'
 
-            @action(path='/feature', methods=['post', 'delete'], name='feature')
+            @action(path='/feature', methods=['post', 'delete'], name='feature', needs_admin=True)
             def feature(self, author_id, ctx):
                 item = self._get_item(author_id, action='feature')
                 return {'id': item.id, 'featured': ctx.method == 'POST'}, 200
 
         authors = api3.register_resource('/authors', ActionAuthorResource, name='action_authors')
 
-        @authors.action(path='/summary', methods=['get'], name='summary', detail=False)
+        @authors.action(path='/summary', methods=['get'], name='summary', detail=False, requires_auth=False)
         def summary(ctx):
             return {
                 'action': ctx.action,
@@ -421,7 +421,7 @@ class FlaskCrudResourceTestCase(unittest.TestCase):
                 'count': db.session.query(Author).count(),
             }, 200
 
-        @api3.action(path='/ping', methods=['get'], name='ping')
+        @api3.action(path='/ping', methods=['get'], name='ping', needs_admin=False)
         def ping(ctx):
             return {'pong': True, 'action': ctx.action}, 200
 
@@ -449,11 +449,11 @@ class FlaskCrudResourceTestCase(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.get_json(), {'pong': True, 'action': 'ping'})
 
-        # Confirm lifecycle hooks ran for all actions
-        self.assertIn(('before', 'feature', 'POST'), action_events)
+        # Confirm lifecycle hooks ran with forwarded **meta in ctx.extras
+        self.assertIn(('before', 'feature', 'POST', True), action_events)
         self.assertIn(('after', 'feature'), action_events)
-        self.assertIn(('before', 'summary', 'GET'), action_events)
-        self.assertIn(('before', 'ping', 'GET'), action_events)
+        self.assertIn(('before', 'summary', 'GET', None), action_events)
+        self.assertIn(('before', 'ping', 'GET', False), action_events)
 
 
 if __name__ == '__main__':

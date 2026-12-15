@@ -122,18 +122,12 @@ def _apply_operator(stmt, field, operator, raw):
     return stmt.where(_OPERATORS[op](field, value))
 
 
-def action(path=None, methods=('GET',), name=None, *, detail=True):
+def action(path=None, methods=('GET',), name=None, *, detail=True, **meta):
     """Mark a ``Resource`` method as a custom sub-action endpoint.
 
-    Example::
-
-        @action(path='/pin', methods=['post', 'delete'], name='pin')
-        def pin(self, listing_id, ctx):
-            ...
-
-        @action(path='/featured', methods=['get'], detail=False)
-        def featured(self, ctx):
-            ...
+    Extra keyword arguments (``**meta``) are pre-populated into ``ctx.extras``
+    before ``before_request`` hooks run (e.g. ``requires_auth=True``,
+    ``needs_admin=True``).
     """
     if isinstance(methods, str):
         method_tuple = (methods.upper(),)
@@ -146,6 +140,7 @@ def action(path=None, methods=('GET',), name=None, *, detail=True):
             'detail': bool(detail),
             'name': name or fn.__name__,
             'path': path,
+            'meta': dict(meta),
         }
         return fn
 
@@ -304,16 +299,11 @@ class Resource(MethodView):
         return response
 
     @classmethod
-    def action(cls, path=None, methods=('GET',), name=None, *, detail=True):
+    def action(cls, path=None, methods=('GET',), name=None, *, detail=True, **meta):
         """Attach an external action handler to a registered resource.
 
-        Example::
-
-            listings = api.register_resource('/listings', CarListingResource)
-
-            @listings.action(path='/pin', methods=['post', 'delete'], name='pin')
-            def pin(listing_id, ctx):
-                ...
+        Extra keyword arguments (``**meta``) are pre-populated into ``ctx.extras``
+        before ``before_request`` hooks run.
         """
         if cls._api is None:
             raise RuntimeError(
@@ -329,13 +319,22 @@ class Resource(MethodView):
                 detail=detail,
                 name=name or fn.__name__,
                 path=path,
+                meta=meta,
                 is_method=False,
             )
             return fn
 
         return decorator
 
-    def dispatch_action(self, action_name: str, handler, *, is_method: bool = True, **kwargs):
+    def dispatch_action(
+        self,
+        action_name: str,
+        handler,
+        *,
+        is_method: bool = True,
+        meta: dict | None = None,
+        **kwargs,
+    ):
         method = request.method
         self._capture_parent(kwargs)
         self.ctx = ResourceContext(
@@ -345,6 +344,7 @@ class Resource(MethodView):
             view_args=dict(kwargs),
             pk=self._pk(kwargs),
             parent_pk=self._parent_pk,
+            extras=dict(meta or {}),
         )
 
         response = None
