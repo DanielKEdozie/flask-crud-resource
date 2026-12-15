@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flask-crud-resource"
+version = "0.1.0"
+description = "Declarative CRUD MethodView resources, nested routes, and typed filtering for Flask + SQLAlchemy + Marshmallow"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "Flask>=2.3",
+    "SQLAlchemy>=2.0",
+    "marshmallow>=3.19",
+]
+
+[tool.setuptools.packages.find]
+include = ["flask_crud_resource*"]
