@@ -40,3 +40,29 @@ def audit_writes(action, ctx):
 def add_metadata(action, response, ctx):
     return response
 ```
+
+## Custom Actions (`@action` / `@api.action`)
+
+```python
+from flask_crud_resource import Resource, action
+
+class ListingResource(Resource):
+    model = Listing
+    schema_class = ListingSchema
+    pk_param = 'listing_id'
+
+    @action(methods=['post', 'delete'], detail=True, name='pin')
+    def pin(self, listing_id, ctx):
+        # Mounted at /api/listings/<int:listing_id>/pin
+        ...
+
+    @action(methods=['get'], detail=False, name='featured')
+    def featured(self, ctx):
+        # Mounted at /api/listings/featured
+        ...
+
+# Or standalone on Api (still runs @api.before_request / @api.after_request):
+@api.action('/stats', methods=['get'], name='stats')
+def stats(ctx):
+    return {'ok': True}, 200
+```

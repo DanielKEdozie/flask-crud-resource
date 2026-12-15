@@ -1,6 +1,7 @@
 """Generic declarative CRUD MethodView for Flask + SQLAlchemy + Marshmallow."""
 from __future__ import annotations
 
+import inspect
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from enum import Enum as PyEnum
@@ -119,6 +120,32 @@ def _apply_operator(stmt, field, operator, raw):
     else:
         value = coerce_value(field, raw)
     return stmt.where(_OPERATORS[op](field, value))
+
+
+def action(methods=('GET',), detail=True, name=None, url_path=None):
+    """Mark a ``Resource`` method as a custom sub-action endpoint.
+
+    Example::
+
+        @action(methods=['post', 'put', 'delete'], detail=True, name='pin')
+        def pin(self, listing_id, ctx):
+            ...
+    """
+    if isinstance(methods, str):
+        method_tuple = (methods.upper(),)
+    else:
+        method_tuple = tuple(str(m).upper() for m in methods)
+
+    def decorator(fn):
+        fn._crud_action = {
+            'methods': method_tuple,
+            'detail': bool(detail),
+            'name': name or fn.__name__,
+            'url_path': url_path,
+        }
+        return fn
+
+    return decorator
 
 
 class Resource(MethodView):
@@ -269,6 +296,45 @@ class Resource(MethodView):
 
         if self._api is not None:
             response = self._api._run_after_request(action, response, self.ctx)
+
+        return response
+
+    def dispatch_action(self, action_name: str, handler_name: str, **kwargs):
+        method = request.method
+        self._capture_parent(kwargs)
+        self.ctx = ResourceContext(
+            action=action_name,
+            method=method,
+            resource=self,
+            view_args=dict(kwargs),
+            pk=self._pk(kwargs),
+            parent_pk=self._parent_pk,
+        )
+
+        response = None
+        if self._api is not None:
+            response = self._api._run_before_request(action_name, self.ctx)
+
+        if response is None:
+            response = self.before_request(action_name, self.ctx)
+
+        if response is None:
+            fn = getattr(self, handler_name)
+            call_kwargs = dict(kwargs)
+            try:
+                params = inspect.signature(fn).parameters
+            except (TypeError, ValueError):
+                params = {}
+            if 'ctx' in params:
+                call_kwargs['ctx'] = self.ctx
+            response = current_app.ensure_sync(fn)(**call_kwargs)
+
+        result = self.after_request(action_name, response, self.ctx)
+        if result is not None:
+            response = result
+
+        if self._api is not None:
+            response = self._api._run_after_request(action_name, response, self.ctx)
 
         return response
 

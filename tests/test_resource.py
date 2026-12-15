@@ -4,7 +4,7 @@ from flask import Blueprint, Flask
 from flask_sqlalchemy import SQLAlchemy
 from marshmallow import Schema, fields
 
-from flask_crud_resource import Api, Resource, ResourceContext
+from flask_crud_resource import Api, Resource, ResourceContext, action
 from flask_crud_resource.errors import (
     ApiError,
     BadRequest,
@@ -386,6 +386,70 @@ class FlaskCrudResourceTestCase(unittest.TestCase):
             ('before_update', 'Ben Okri', False),
             ('after_update', aid, False),
         ])
+
+    def test_resource_and_api_action_decorators(self):
+        action_events = []
+        bp3 = Blueprint('api3', __name__, url_prefix='/api3')
+        api3 = Api(bp3, db=db)
+
+        @api3.before_request
+        def log_before(act, ctx):
+            action_events.append(('before', act, ctx.method))
+
+        @api3.after_request
+        def log_after(act, response, ctx):
+            action_events.append(('after', act))
+            return response
+
+        class ActionAuthorResource(Resource):
+            model = Author
+            schema_class = AuthorSchema
+            pk_param = 'author_id'
+
+            @action(methods=['post', 'delete'], detail=True, name='feature')
+            def feature(self, author_id, ctx):
+                item = self._get_item(author_id, action='feature')
+                return {'id': item.id, 'featured': ctx.method == 'POST'}, 200
+
+            @api3.action(methods=['get'], detail=False, name='summary')
+            def summary(self, ctx):
+                return {'action': ctx.action, 'count': db.session.query(Author).count()}, 200
+
+        api3.register_resource('/authors', ActionAuthorResource, name='action_authors')
+
+        @api3.action('/ping', methods=['get'], name='ping')
+        def ping(ctx):
+            return {'pong': True, 'action': ctx.action}, 200
+
+        self.app.register_blueprint(bp3)
+        client = self.app.test_client()
+
+        aid = client.post('/api3/authors', json={'name': 'Fela Kuti'}).get_json()['id']
+
+        # Detail @action
+        res = client.post(f'/api3/authors/{aid}/feature')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.get_json(), {'id': aid, 'featured': True})
+
+        res = client.delete(f'/api3/authors/{aid}/feature')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.get_json(), {'id': aid, 'featured': False})
+
+        # Collection @api.action
+        res = client.get('/api3/authors/summary')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.get_json(), {'action': 'summary', 'count': 1})
+
+        # Standalone @api.action('/ping')
+        res = client.get('/api3/ping')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.get_json(), {'pong': True, 'action': 'ping'})
+
+        # Confirm lifecycle hooks ran for all actions
+        self.assertIn(('before', 'feature', 'POST'), action_events)
+        self.assertIn(('after', 'feature'), action_events)
+        self.assertIn(('before', 'summary', 'GET'), action_events)
+        self.assertIn(('before', 'ping', 'GET'), action_events)
 
 
 if __name__ == '__main__':

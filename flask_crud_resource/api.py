@@ -4,10 +4,11 @@ from __future__ import annotations
 import inspect
 from typing import Any, Callable, Iterable
 
-from flask import Blueprint, Flask
+from flask import Blueprint, Flask, current_app, request
 
+from .context import ResourceContext
 from .errors import ApiError
-from .resource import Resource
+from .resource import Resource, action as resource_action
 
 
 class Api:
@@ -32,6 +33,7 @@ class Api:
         self._register_error_handlers = register_error_handlers
         self._resource_urls: dict[type, str] = {}
         self._pending: list[tuple[tuple, dict]] = []
+        self._pending_actions: list[tuple] = []
         self._before_request_hooks: list[tuple[Callable, set[str] | None]] = []
         self._after_request_hooks: list[tuple[Callable, set[str] | None]] = []
 
@@ -149,7 +151,92 @@ class Api:
         for args, kwargs in self._pending:
             self._bind_resource(*args, **kwargs)
         self._pending.clear()
+        for url, fn, methods, name in self._pending_actions:
+            self._bind_standalone_action(url, fn, methods=methods, name=name)
+        self._pending_actions.clear()
         return self
+
+    def action(
+        self,
+        url_or_methods: str | Iterable[str] | None = None,
+        *,
+        methods: Iterable[str] | str = ('GET',),
+        detail: bool = True,
+        name: str | None = None,
+        url_path: str | None = None,
+    ):
+        """Register a custom action either on a ``Resource`` method or standalone on ``Api``.
+
+        - On a ``Resource`` method::
+
+            @api.action(methods=['post', 'delete'], detail=True, name='pin')
+            def pin(self, listing_id, ctx): ...
+
+        - Standalone route hooked into ``@api.before_request`` / ``@api.after_request``::
+
+            @api.action('/stats', methods=['get'], name='stats')
+            def stats(ctx): ...
+        """
+        if isinstance(url_or_methods, str) and url_or_methods.startswith('/'):
+            url = url_or_methods
+            method_list = (
+                [methods.upper()] if isinstance(methods, str)
+                else [str(m).upper() for m in methods]
+            )
+
+            def standalone_decorator(fn: Callable) -> Callable:
+                action_name = name or fn.__name__
+                if self.target is None:
+                    self._pending_actions.append((url, fn, method_list, action_name))
+                else:
+                    self._bind_standalone_action(url, fn, methods=method_list, name=action_name)
+                return fn
+
+            return standalone_decorator
+
+        resolved_methods = url_or_methods if url_or_methods is not None else methods
+        return resource_action(
+            methods=resolved_methods,
+            detail=detail,
+            name=name,
+            url_path=url_path,
+        )
+
+    def _bind_standalone_action(
+        self,
+        url: str,
+        fn: Callable,
+        *,
+        methods: list[str],
+        name: str,
+    ) -> None:
+        clean_url = '/' + url.strip('/')
+
+        def view_func(**kwargs):
+            ctx = ResourceContext(
+                action=name,
+                method=request.method,
+                resource=None,
+                view_args=dict(kwargs),
+            )
+            response = self._run_before_request(name, ctx)
+            if response is None:
+                call_kwargs = dict(kwargs)
+                try:
+                    params = inspect.signature(fn).parameters
+                except (TypeError, ValueError):
+                    params = {}
+                if 'ctx' in params:
+                    call_kwargs['ctx'] = ctx
+                response = current_app.ensure_sync(fn)(**call_kwargs)
+            return self._run_after_request(name, response, ctx)
+
+        self.target.add_url_rule(
+            clean_url,
+            endpoint=f'action_{name}',
+            view_func=view_func,
+            methods=methods,
+        )
 
     @staticmethod
     def _wire_error_handlers(target: Flask | Blueprint) -> None:
@@ -262,4 +349,49 @@ class Api:
                 detail_url,
                 view_func=bound_cls.as_view(f'{base_name}_detail'),
             )
+
+        self._bind_resource_actions(
+            bound_cls,
+            full_collection_url=full_collection_url,
+            base_name=base_name,
+            pk_type=resolved_pk_type,
+            pk_param=resolved_pk_param,
+        )
         return bound_cls
+
+    def _bind_resource_actions(
+        self,
+        bound_cls: type[Resource],
+        *,
+        full_collection_url: str,
+        base_name: str,
+        pk_type: str,
+        pk_param: str,
+    ) -> None:
+        seen: set[str] = set()
+        for cls in bound_cls.__mro__:
+            for attr_name, attr_val in cls.__dict__.items():
+                if attr_name in seen:
+                    continue
+                meta = getattr(attr_val, '_crud_action', None)
+                if not meta:
+                    continue
+                seen.add(attr_name)
+                act_name = meta['name']
+                seg = (meta['url_path'] or act_name.replace('_', '-')).strip('/')
+                if meta['detail']:
+                    action_url = f'{full_collection_url}/<{pk_type}:{pk_param}>/{seg}'
+                else:
+                    action_url = f'{full_collection_url}/{seg}'
+
+                def _make_view(r_cls, a_name, h_name):
+                    def _view(**kwargs):
+                        return r_cls().dispatch_action(a_name, h_name, **kwargs)
+                    return _view
+
+                self.target.add_url_rule(
+                    action_url,
+                    endpoint=f'{base_name}_{act_name}',
+                    view_func=_make_view(bound_cls, act_name, attr_name),
+                    methods=list(meta['methods']),
+                )

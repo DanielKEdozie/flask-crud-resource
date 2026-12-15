@@ -19,12 +19,13 @@ from .errors import (
     not_found,
     unauthorized,
 )
-from .resource import Resource, coerce_value, parse_bool
+from .resource import Resource, action, coerce_value, parse_bool
 
 __all__ = [
     'Api',
     'Resource',
     'ResourceContext',
+    'action',
     'parse_bool',
     'coerce_value',
     'ApiError',
