@@ -18,15 +18,10 @@ class MakeResource(Resource):
     pk_param = 'make_id'
     search_fields = ['name']
 
-api.register_resource(MakeResource, '/makes')
-# Registers GET/POST /api/makes and GET/PUT/DELETE /api/makes/<int:make_id>
+api.register_resource('/makes', MakeResource)
+# Registers GET/POST /api/makes and GET/PUT/PATCH/DELETE /api/makes/<int:make_id>
 
-api.register_resource(
-    ModelResource,
-    '/models',
-    parent=MakeResource,
-    parent_pk_field='make_id',
-)
+api.register_resource('/models', ModelResource, MakeResource, 'make_id')
 # Registers /api/makes/<int:make_id>/models and /api/makes/<int:make_id>/models/<int:model_id>
 ```
 

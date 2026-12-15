@@ -107,15 +107,8 @@ class FlaskCrudResourceTestCase(unittest.TestCase):
                 events.append(('book_before', action, ctx.parent_model, parent_id, ctx.parent_pk, ctx.parent_field))
                 return None
 
-        self.api.register_resource(AuthorResource, '/authors', name='authors')
-        self.api.register_resource(
-            BookResource,
-            '/books',
-            name='author_books',
-            parent=AuthorResource,
-            parent_pk_field='author_id',
-            parent_pk_url_param='author_id',
-        )
+        self.api.register_resource('/authors', AuthorResource, name='authors')
+        self.api.register_resource('/books', BookResource, AuthorResource, 'author_id', name='author_books')
 
         @bp.route('/boom/not-found')
         def boom_not_found():
@@ -374,7 +367,7 @@ class FlaskCrudResourceTestCase(unittest.TestCase):
                 hook_log.append(('after_update', instance.id, instance.active))
 
         bp2 = Blueprint('api2', __name__, url_prefix='/api2')
-        Api(bp2, db=db).register_resource(HookedAuthorResource, '/authors', name='hooked_authors')
+        Api(bp2, db=db).register_resource('/authors', HookedAuthorResource, name='hooked_authors')
         self.app.register_blueprint(bp2)
         client = self.app.test_client()
 

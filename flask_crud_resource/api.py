@@ -16,14 +16,8 @@ class Api:
     Example::
 
         api = Api(api_bp, db=db, default_write_decorators=[auth_required])
-        api.register_resource(MakeResource, '/makes', name='makes')
-        api.register_resource(
-            ModelResource,
-            '/models',
-            name='make_models',
-            parent=MakeResource,
-            parent_pk_field='make_id',
-        )
+        api.register_resource('/makes', MakeResource, name='makes')
+        api.register_resource('/models', ModelResource, MakeResource, 'make_id', name='make_models')
     """
 
     def __init__(
@@ -167,12 +161,12 @@ class Api:
 
     def register_resource(
         self,
-        resource_cls: type[Resource],
         url: str,
+        resource_cls: type[Resource],
+        parent: type[Resource] | None = None,
+        parent_pk: str | None = None,
         *,
         name: str | None = None,
-        parent: type[Resource] | None = None,
-        parent_pk_field: str | None = None,
         parent_pk_url_param: str | None = None,
         pk_param: str | None = None,
         pk_type: str | None = None,
@@ -186,10 +180,10 @@ class Api:
         and ``parent_param``.
         """
         if self.target is None:
-            self._pending.append(((resource_cls, url), {
-                'name': name,
+            self._pending.append(((url, resource_cls), {
                 'parent': parent,
-                'parent_pk_field': parent_pk_field,
+                'parent_pk': parent_pk,
+                'name': name,
                 'parent_pk_url_param': parent_pk_url_param,
                 'pk_param': pk_param,
                 'pk_type': pk_type,
@@ -197,11 +191,11 @@ class Api:
             }))
             return resource_cls
         return self._bind_resource(
-            resource_cls,
             url,
-            name=name,
+            resource_cls,
             parent=parent,
-            parent_pk_field=parent_pk_field,
+            parent_pk=parent_pk,
+            name=name,
             parent_pk_url_param=parent_pk_url_param,
             pk_param=pk_param,
             pk_type=pk_type,
@@ -210,12 +204,12 @@ class Api:
 
     def _bind_resource(
         self,
-        resource_cls: type[Resource],
         url: str,
+        resource_cls: type[Resource],
         *,
-        name: str | None = None,
         parent: type[Resource] | None = None,
-        parent_pk_field: str | None = None,
+        parent_pk: str | None = None,
+        name: str | None = None,
         parent_pk_url_param: str | None = None,
         pk_param: str | None = None,
         pk_type: str | None = None,
@@ -245,9 +239,9 @@ class Api:
                 raise ValueError(
                     f'Parent resource {parent.__name__} must be registered before {resource_cls.__name__}.'
                 )
-            p_url_param = parent_pk_url_param or getattr(resource_cls, 'parent_param', None) or getattr(parent, 'pk_param', 'pk')
+            p_url_param = parent_pk_url_param or parent_pk or getattr(resource_cls, 'parent_param', None) or getattr(parent, 'pk_param', 'pk')
             p_pk_type = getattr(parent, 'pk_type', 'int')
-            p_fk_field = parent_pk_field or getattr(resource_cls, 'parent_field', None) or p_url_param
+            p_fk_field = parent_pk or getattr(resource_cls, 'parent_field', None) or p_url_param
             full_collection_url = f'{parent_base}/<{p_pk_type}:{p_url_param}>{clean_url}'
             overrides['parent_model'] = getattr(parent, 'model', None)
             overrides['parent_param'] = p_url_param
