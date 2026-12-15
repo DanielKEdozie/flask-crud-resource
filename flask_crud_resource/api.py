@@ -159,7 +159,6 @@ class Api:
     def action(
         self,
         url: str,
-        *,
         methods: Iterable[str] | str = ('GET',),
         name: str | None = None,
     ):
@@ -167,7 +166,7 @@ class Api:
 
         Example::
 
-            @api.action('/stats', methods=['get'], name='stats')
+            @api.action('/stats', ['get'], 'stats')
             def stats(ctx): ...
         """
         method_list = (
