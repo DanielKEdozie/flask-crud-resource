@@ -15,7 +15,7 @@ class Api:
 
     Example::
 
-        api = Api(api_bp, db=db, default_write_decorators=[auth_required])
+        api = Api(api_bp, db=db)
         api.register_resource('/makes', MakeResource, name='makes')
         api.register_resource('/models', ModelResource, MakeResource, 'make_id', name='make_models')
     """
@@ -25,12 +25,10 @@ class Api:
         app_or_bp: Flask | Blueprint | None = None,
         *,
         db: Any = None,
-        default_write_decorators: list | None = None,
         register_error_handlers: bool = True,
     ):
         self.target: Flask | Blueprint | None = None
         self.db = db
-        self.default_write_decorators = list(default_write_decorators or [])
         self._register_error_handlers = register_error_handlers
         self._resource_urls: dict[type, str] = {}
         self._pending: list[tuple[tuple, dict]] = []
@@ -224,13 +222,6 @@ class Api:
             overrides['db'] = self.db
         if pk_param is not None:
             overrides['pk_param'] = resolved_pk_param
-        if self.default_write_decorators and not resource_cls.method_decorators:
-            overrides['method_decorators'] = {
-                'post': list(self.default_write_decorators),
-                'put': list(self.default_write_decorators),
-                'patch': list(self.default_write_decorators),
-                'delete': list(self.default_write_decorators),
-            }
 
         full_collection_url = clean_url
         if parent is not None:
