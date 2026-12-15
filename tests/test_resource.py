@@ -411,11 +411,15 @@ class FlaskCrudResourceTestCase(unittest.TestCase):
                 item = self._get_item(author_id, action='feature')
                 return {'id': item.id, 'featured': ctx.method == 'POST'}, 200
 
-            @api3.action(methods=['get'], detail=False, name='summary')
-            def summary(self, ctx):
-                return {'action': ctx.action, 'count': db.session.query(Author).count()}, 200
+        authors = api3.register_resource('/authors', ActionAuthorResource, name='action_authors')
 
-        api3.register_resource('/authors', ActionAuthorResource, name='action_authors')
+        @authors.action(methods=['get'], detail=False, name='summary')
+        def summary(ctx):
+            return {
+                'action': ctx.action,
+                'model': ctx.model.__name__,
+                'count': db.session.query(Author).count(),
+            }, 200
 
         @api3.action('/ping', methods=['get'], name='ping')
         def ping(ctx):
@@ -426,7 +430,7 @@ class FlaskCrudResourceTestCase(unittest.TestCase):
 
         aid = client.post('/api3/authors', json={'name': 'Fela Kuti'}).get_json()['id']
 
-        # Detail @action
+        # Detail @action inside class
         res = client.post(f'/api3/authors/{aid}/feature')
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.get_json(), {'id': aid, 'featured': True})
@@ -435,10 +439,10 @@ class FlaskCrudResourceTestCase(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.get_json(), {'id': aid, 'featured': False})
 
-        # Collection @api.action
+        # External @authors.action on registered resource
         res = client.get('/api3/authors/summary')
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.get_json(), {'action': 'summary', 'count': 1})
+        self.assertEqual(res.get_json(), {'action': 'summary', 'model': 'Author', 'count': 1})
 
         # Standalone @api.action('/ping')
         res = client.get('/api3/ping')

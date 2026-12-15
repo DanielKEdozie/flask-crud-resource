@@ -299,7 +299,39 @@ class Resource(MethodView):
 
         return response
 
-    def dispatch_action(self, action_name: str, handler_name: str, **kwargs):
+    @classmethod
+    def action(cls, methods=('GET',), detail=True, name=None, url_path=None):
+        """Attach an external action handler to a registered resource.
+
+        Example::
+
+            listings = api.register_resource('/listings', CarListingResource)
+
+            @listings.action(methods=['post', 'delete'], detail=True, name='pin')
+            def pin(listing_id, ctx):
+                ...
+        """
+        if cls._api is None:
+            raise RuntimeError(
+                f'{cls.__name__}.action() requires a registered resource returned by '
+                'api.register_resource(...). Use @action(...) inside the class body.'
+            )
+
+        def decorator(fn):
+            cls._api._mount_resource_action(
+                cls,
+                fn,
+                methods=methods,
+                detail=detail,
+                name=name or fn.__name__,
+                url_path=url_path,
+                is_method=False,
+            )
+            return fn
+
+        return decorator
+
+    def dispatch_action(self, action_name: str, handler, *, is_method: bool = True, **kwargs):
         method = request.method
         self._capture_parent(kwargs)
         self.ctx = ResourceContext(
@@ -319,7 +351,7 @@ class Resource(MethodView):
             response = self.before_request(action_name, self.ctx)
 
         if response is None:
-            fn = getattr(self, handler_name)
+            fn = getattr(self, handler) if is_method else handler
             call_kwargs = dict(kwargs)
             try:
                 params = inspect.signature(fn).parameters

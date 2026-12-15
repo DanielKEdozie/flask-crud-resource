@@ -8,7 +8,7 @@ from flask import Blueprint, Flask, current_app, request
 
 from .context import ResourceContext
 from .errors import ApiError
-from .resource import Resource, action as resource_action
+from .resource import Resource
 
 
 class Api:
@@ -158,49 +158,32 @@ class Api:
 
     def action(
         self,
-        url_or_methods: str | Iterable[str] | None = None,
+        url: str,
         *,
         methods: Iterable[str] | str = ('GET',),
-        detail: bool = True,
         name: str | None = None,
-        url_path: str | None = None,
     ):
-        """Register a custom action either on a ``Resource`` method or standalone on ``Api``.
+        """Register a standalone API route hooked into ``@api.before_request`` / ``@api.after_request``.
 
-        - On a ``Resource`` method::
-
-            @api.action(methods=['post', 'delete'], detail=True, name='pin')
-            def pin(self, listing_id, ctx): ...
-
-        - Standalone route hooked into ``@api.before_request`` / ``@api.after_request``::
+        Example::
 
             @api.action('/stats', methods=['get'], name='stats')
             def stats(ctx): ...
         """
-        if isinstance(url_or_methods, str) and url_or_methods.startswith('/'):
-            url = url_or_methods
-            method_list = (
-                [methods.upper()] if isinstance(methods, str)
-                else [str(m).upper() for m in methods]
-            )
-
-            def standalone_decorator(fn: Callable) -> Callable:
-                action_name = name or fn.__name__
-                if self.target is None:
-                    self._pending_actions.append((url, fn, method_list, action_name))
-                else:
-                    self._bind_standalone_action(url, fn, methods=method_list, name=action_name)
-                return fn
-
-            return standalone_decorator
-
-        resolved_methods = url_or_methods if url_or_methods is not None else methods
-        return resource_action(
-            methods=resolved_methods,
-            detail=detail,
-            name=name,
-            url_path=url_path,
+        method_list = (
+            [methods.upper()] if isinstance(methods, str)
+            else [str(m).upper() for m in methods]
         )
+
+        def decorator(fn: Callable) -> Callable:
+            action_name = name or fn.__name__
+            if self.target is None:
+                self._pending_actions.append((url, fn, method_list, action_name))
+            else:
+                self._bind_standalone_action(url, fn, methods=method_list, name=action_name)
+            return fn
+
+        return decorator
 
     def _bind_standalone_action(
         self,
@@ -339,6 +322,11 @@ class Api:
             parent_slug = self._resource_urls[parent].strip('/').replace('/', '_').replace('-', '_')
             base_name = f'{parent_slug}_{base_name}'
 
+        bound_cls._collection_url = full_collection_url
+        bound_cls._base_name = base_name
+        bound_cls._pk_type = resolved_pk_type
+        bound_cls._pk_param = resolved_pk_param
+
         self.target.add_url_rule(
             full_collection_url,
             view_func=bound_cls.as_view(f'{base_name}_list'),
@@ -350,24 +338,41 @@ class Api:
                 view_func=bound_cls.as_view(f'{base_name}_detail'),
             )
 
-        self._bind_resource_actions(
-            bound_cls,
-            full_collection_url=full_collection_url,
-            base_name=base_name,
-            pk_type=resolved_pk_type,
-            pk_param=resolved_pk_param,
-        )
+        self._bind_resource_actions(bound_cls)
         return bound_cls
 
-    def _bind_resource_actions(
+    def _mount_resource_action(
         self,
         bound_cls: type[Resource],
+        handler: Any,
         *,
-        full_collection_url: str,
-        base_name: str,
-        pk_type: str,
-        pk_param: str,
+        methods: Iterable[str] | str,
+        detail: bool,
+        name: str,
+        url_path: str | None = None,
+        is_method: bool = False,
     ) -> None:
+        method_list = (
+            [methods.upper()] if isinstance(methods, str)
+            else [str(m).upper() for m in methods]
+        )
+        seg = (url_path or name.replace('_', '-')).strip('/')
+        if detail:
+            action_url = f'{bound_cls._collection_url}/<{bound_cls._pk_type}:{bound_cls._pk_param}>/{seg}'
+        else:
+            action_url = f'{bound_cls._collection_url}/{seg}'
+
+        def _view(**kwargs):
+            return bound_cls().dispatch_action(name, handler, is_method=is_method, **kwargs)
+
+        self.target.add_url_rule(
+            action_url,
+            endpoint=f'{bound_cls._base_name}_{name}',
+            view_func=_view,
+            methods=method_list,
+        )
+
+    def _bind_resource_actions(self, bound_cls: type[Resource]) -> None:
         seen: set[str] = set()
         for cls in bound_cls.__mro__:
             for attr_name, attr_val in cls.__dict__.items():
@@ -377,21 +382,12 @@ class Api:
                 if not meta:
                     continue
                 seen.add(attr_name)
-                act_name = meta['name']
-                seg = (meta['url_path'] or act_name.replace('_', '-')).strip('/')
-                if meta['detail']:
-                    action_url = f'{full_collection_url}/<{pk_type}:{pk_param}>/{seg}'
-                else:
-                    action_url = f'{full_collection_url}/{seg}'
-
-                def _make_view(r_cls, a_name, h_name):
-                    def _view(**kwargs):
-                        return r_cls().dispatch_action(a_name, h_name, **kwargs)
-                    return _view
-
-                self.target.add_url_rule(
-                    action_url,
-                    endpoint=f'{base_name}_{act_name}',
-                    view_func=_make_view(bound_cls, act_name, attr_name),
-                    methods=list(meta['methods']),
+                self._mount_resource_action(
+                    bound_cls,
+                    attr_name,
+                    methods=meta['methods'],
+                    detail=meta['detail'],
+                    name=meta['name'],
+                    url_path=meta['url_path'],
+                    is_method=True,
                 )

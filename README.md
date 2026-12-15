@@ -41,11 +41,12 @@ def add_metadata(action, response, ctx):
     return response
 ```
 
-## Custom Actions (`@action` / `@api.action`)
+## Custom Actions
 
 ```python
 from flask_crud_resource import Resource, action
 
+# 1. Inside a Resource class (no circular import on `api`)
 class ListingResource(Resource):
     model = Listing
     schema_class = ListingSchema
@@ -56,12 +57,15 @@ class ListingResource(Resource):
         # Mounted at /api/listings/<int:listing_id>/pin
         ...
 
-    @action(methods=['get'], detail=False, name='featured')
-    def featured(self, ctx):
-        # Mounted at /api/listings/featured
-        ...
+# 2. Attached externally to a registered resource
+listings = api.register_resource('/listings', ListingResource)
 
-# Or standalone on Api (still runs @api.before_request / @api.after_request):
+@listings.action(methods=['get'], detail=False, name='featured')
+def featured(ctx):
+    # Mounted at /api/listings/featured (ctx.resource is the ListingResource instance)
+    ...
+
+# 3. Standalone API route (runs @api.before_request / @api.after_request)
 @api.action('/stats', methods=['get'], name='stats')
 def stats(ctx):
     return {'ok': True}, 200
